@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo "Usage: $(basename "$0") <status|m2|usb>"
+    echo "  status  Show current root device, /userdata mount, and /boot target"
+    echo "  m2      Set /boot/cmdline.txt and /boot/batocera-boot.conf to boot M.2 SSD"
+    echo "  usb     Restore /boot/cmdline.txt and /boot/batocera-boot.conf to boot USB"
+    exit 1
+}
+
+if [ $# -ne 1 ]; then
+    usage
+fi
+
+CMD="$1"
+case "$CMD" in
+    status)
+        echo "=== Active Mounts ==="
+        echo "Root (/):        $(findmnt -no SOURCE / 2>/dev/null || echo unknown)"
+        echo "Boot (/boot):    $(findmnt -no SOURCE /boot 2>/dev/null || echo unknown)"
+        echo "Userdata:        $(findmnt -no SOURCE /userdata 2>/dev/null || echo unknown)"
+        echo ""
+        echo "=== /boot/cmdline.txt ==="
+        if [ -f /boot/cmdline.txt ]; then
+            cat /boot/cmdline.txt
+        else
+            echo "(missing)"
+        fi
+        echo ""
+        echo "=== /boot/batocera-boot.conf (sharedevice) ==="
+        if [ -f /boot/batocera-boot.conf ]; then
+            grep -E '^(sharedevice|autoresize|splash\.screen\.enabled|#autoresize)=' /boot/batocera-boot.conf || echo "(not set)"
+        else
+            echo "(missing)"
+        fi
+        echo ""
+        echo "=== Saved Backups in /boot ==="
+        ls -1 /boot/cmdline.txt* /boot/batocera-boot.conf* 2>/dev/null || true
+        ;;
+    m2)
+        if [ "$(id -u)" -ne 0 ]; then
+            echo "Error: run as root." >&2
+            exit 1
+        fi
+        if [ ! -f /boot/cmdline.txt.m2 ] || [ ! -f /boot/batocera-boot.conf.m2 ]; then
+            echo "Error: /boot/cmdline.txt.m2 or /boot/batocera-boot.conf.m2 not found." >&2
+            echo "Run ps5-m2-install first." >&2
+            exit 1
+        fi
+        mount -o remount,rw /boot 2>/dev/null || true
+        cp /boot/cmdline.txt.m2 /boot/cmdline.txt
+        cp /boot/batocera-boot.conf.m2 /boot/batocera-boot.conf
+        sync
+        echo "Boot target switched to M.2 SSD (/boot/cmdline.txt + /boot/batocera-boot.conf)."
+        echo "Reboot for this to take effect, or run m2_exec.sh now."
+        ;;
+    usb)
+        if [ "$(id -u)" -ne 0 ]; then
+            echo "Error: run as root." >&2
+            exit 1
+        fi
+        if [ ! -f /boot/cmdline.txt.usb ] || [ ! -f /boot/batocera-boot.conf.usb ]; then
+            echo "Error: /boot/cmdline.txt.usb or /boot/batocera-boot.conf.usb not found." >&2
+            exit 1
+        fi
+        mount -o remount,rw /boot 2>/dev/null || true
+        cp /boot/cmdline.txt.usb /boot/cmdline.txt
+        cp /boot/batocera-boot.conf.usb /boot/batocera-boot.conf
+        sync
+        echo "Boot target restored to USB (/boot/cmdline.txt + /boot/batocera-boot.conf)."
+        ;;
+    *)
+        usage
+        ;;
+esac
